@@ -83,10 +83,20 @@ def test_capacitor_package_declared():
 
 
 def test_native_billing_hidden_in_wrapper():
-    js = _read("mobile/www/app.js")
-    assert "isNative" in js
-    # Prefer invoice CTA; legacy checkout strings may still exist in older builds.
-    assert "request-invoice" in js or "#enterprise" in js or "/checkout/" in js
+    # Capacitor sync may place assets under mobile/www; source of truth is web/public.
+    for rel in ("mobile/www/app.js", "web/public/app.js"):
+        path = os.path.join(ROOT, rel)
+        if os.path.exists(path):
+            js = open(path, encoding="utf-8").read()
+            assert "isNative" in js
+            assert (
+                "request-invoice" in js
+                or "#enterprise" in js
+                or "MARKETING_URL" in js
+                or "/checkout/" in js
+            )
+            return
+    raise AssertionError("No mobile/web app.js found to assert billing CTA")
 
 
 # ---------------------------------------------------------------------------

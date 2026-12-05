@@ -21,7 +21,7 @@ export function apiUrl(path: string): string {
  * The actual product UI (Streamlit dashboard: fighter picker, Monte Carlo
  * simulation, six-layer model breakdown) lives on its own Render service,
  * gated by license_gate.py against the API above. This site is the
- * marketing/checkout front door that hands licensed users off to it.
+ * marketing / enterprise-invoice front door that hands licensed users off to it.
  */
 export const DASHBOARD_URL: string =
   process.env.NEXT_PUBLIC_DASHBOARD_URL?.replace(/\/+$/, "") ||
@@ -33,12 +33,7 @@ export function dashboardUrl(accessToken?: string): string {
   return `${DASHBOARD_URL}/?token=${encodeURIComponent(accessToken)}`;
 }
 
-/**
- * The public web origin for this marketing site itself. Used for Stripe
- * checkout success/cancel redirects when running inside the native mobile
- * app, where window.location.origin is an internal capacitor:// scheme that
- * Stripe can't usefully redirect back to.
- */
+/** Public web origin for this marketing site (native app deep-link fallback). */
 export const SITE_URL: string =
   process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/+$/, "") ||
   "https://sportsanalyzer-web.vercel.app";

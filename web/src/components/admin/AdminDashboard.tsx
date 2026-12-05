@@ -6,12 +6,21 @@ import { API_BASE_URL, DASHBOARD_URL, apiUrl } from "@/lib/api";
 import {
   AdminApiError,
   fetchAdminStats,
+  fetchInvoiceRequests,
+  fetchInvoices,
+  fetchOrganizations,
   fetchUsers,
   type AdminStats,
+  type Invoice,
+  type InvoiceRequest,
+  type Organization,
   type User,
 } from "@/lib/adminApi";
 import { clearAdminKey } from "@/lib/adminAuth";
 import CreateUserForm from "./CreateUserForm";
+import InvoiceRequestsPanel from "./InvoiceRequestsPanel";
+import InvoicesPanel from "./InvoicesPanel";
+import OrganizationsPanel from "./OrganizationsPanel";
 import UserTable from "./UserTable";
 
 type BackendStatus = "checking" | "online" | "offline";
@@ -19,6 +28,9 @@ type BackendStatus = "checking" | "online" | "offline";
 export default function AdminDashboard() {
   const [users, setUsers] = useState<User[]>([]);
   const [stats, setStats] = useState<AdminStats | null>(null);
+  const [organizations, setOrganizations] = useState<Organization[]>([]);
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [invoiceRequests, setInvoiceRequests] = useState<InvoiceRequest[]>([]);
   const [backendStatus, setBackendStatus] = useState<BackendStatus>("checking");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -38,12 +50,18 @@ export default function AdminDashboard() {
     setLoading(true);
     setError("");
     try {
-      const [userList, adminStats] = await Promise.all([
+      const [userList, adminStats, orgs, invs, reqs] = await Promise.all([
         fetchUsers(),
         fetchAdminStats(),
+        fetchOrganizations(),
+        fetchInvoices(),
+        fetchInvoiceRequests(),
       ]);
       setUsers(userList);
       setStats(adminStats);
+      setOrganizations(orgs);
+      setInvoices(invs);
+      setInvoiceRequests(reqs);
     } catch (err) {
       if (err instanceof AdminApiError && err.status === 401) {
         clearAdminKey();
@@ -93,7 +111,7 @@ export default function AdminDashboard() {
             Admin Control Tower
           </h1>
           <p className="mt-1 text-sm text-zinc-400">
-            Manage subscribers and licenses
+            Organizations, invoices, and licensed seats
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -169,16 +187,32 @@ export default function AdminDashboard() {
         </div>
       )}
 
-      <CreateUserForm onCreated={handleUserCreated} />
-
       {error && (
         <p className="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">
           {error}
         </p>
       )}
 
+      <InvoiceRequestsPanel
+        requests={invoiceRequests}
+        onChanged={loadData}
+      />
+
+      <OrganizationsPanel
+        organizations={organizations}
+        onCreated={() => loadData()}
+      />
+
+      <InvoicesPanel
+        organizations={organizations}
+        invoices={invoices}
+        onChanged={loadData}
+      />
+
+      <CreateUserForm onCreated={handleUserCreated} />
+
       {loading ? (
-        <p className="text-center text-zinc-500">Loading subscribers…</p>
+        <p className="text-center text-zinc-500">Loading license seats…</p>
       ) : (
         <UserTable users={users} onUpdate={handleUserUpdate} />
       )}

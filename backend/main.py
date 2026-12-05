@@ -3,16 +3,16 @@ backend/main.py
 Cloud-ready FastAPI service for the Sports Analyzer platform.
 
 Async, Supabase/PostgreSQL-backed (via the `databases` library) account +
-licensing core, plus Paddle Billing checkout/webhooks for self-serve access.
+licensing core, plus organization invoicing for B2B enterprise access.
 
-Optional organization invoice admin APIs remain for manual B2B ops; marketing
-checkout uses Paddle. Legacy Stripe routes return 410 Gone.
+Billing model: owner creates organizations and invoices; Stripe self-serve
+checkout is retired (endpoints return 410 Gone).
 
 Run locally:
     uvicorn backend.main:app --reload --port 8000
 
 Set DATABASE_URL to your Supabase Postgres connection string in production;
-ensure_schema() applies tables on startup.
+ensure_schema() applies organizations/invoices tables on startup.
 """
 
 import json
@@ -21,10 +21,10 @@ import os
 import re
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend import db, paddle_config
+from backend import db
 from backend.admin_auth import require_admin_key
 from backend.security_middleware import (
     RequestGuardMiddleware,
@@ -34,9 +34,6 @@ from backend.security_middleware import (
 from backend.schemas import (
     AdminStats,
     AdminVerifyResponse,
-    CheckoutConfigResponse,
-    CheckoutRequest,
-    CheckoutResponse,
     EnterpriseInvite,
     GoneResponse,
     InvoiceCreate,
@@ -56,9 +53,13 @@ from backend.schemas import (
 
 logger = logging.getLogger("sports_analyzer.api")
 
-_STRIPE_GONE = (
-    "Stripe is retired. Use Paddle checkout (POST /checkout/individual|enterprise) "
-    "or Paddle.js on the marketing site. Webhooks: POST /webhook/paddle."
+_CHECKOUT_GONE = (
+    "Self-serve Stripe checkout is retired. "
+    "Request enterprise access via POST /invoice-requests or the marketing site form; "
+    "the owner will send an organization invoice."
+)
+_WEBHOOK_GONE = (
+    "Stripe webhooks are unused. Licensing is activated when an invoice is marked paid."
 )
 
 
@@ -82,8 +83,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Sports Analyzer — Cloud Core API",
-    description="Supabase-backed accounts, licensing, and Paddle Billing.",
-    version="2.2.0",
+    description="Supabase-backed accounts, licensing, and organization invoicing.",
+    version="2.1.0",
     lifespan=lifespan,
     # Hide OpenAPI docs in production — reduces attack surface (schema enumeration).
     docs_url="/docs" if os.environ.get("ENABLE_API_DOCS", "").lower() in ("1", "true") else None,
@@ -132,7 +133,7 @@ app.add_middleware(
     allow_origin_regex=_CORS_ORIGIN_REGEX,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
-    allow_headers=["Content-Type", "X-Admin-Key", "Authorization", "Paddle-Signature"],
+    allow_headers=["Content-Type", "X-Admin-Key", "Authorization"],
     expose_headers=["Retry-After"],
     max_age=600,
 )
@@ -150,7 +151,6 @@ def serialize_user(row: dict) -> UserOut:
         name=row.get("name"),
         plan_type=row["plan_type"],
         access_token=row["access_token"],
-        paddle_customer_id=row.get("paddle_customer_id"),
         stripe_customer_id=row.get("stripe_customer_id"),
         parent_enterprise_id=str(parent) if parent is not None else None,
         organization_id=str(org_id) if org_id is not None else None,
@@ -613,204 +613,18 @@ async def update_invoice_request(
 
 
 # ---------------------------------------------------------------------------
-# Paddle Billing checkout + webhooks
+# Retired Stripe checkout / webhook (410 Gone)
 # ---------------------------------------------------------------------------
+@app.post("/checkout/individual", response_model=GoneResponse, status_code=410)
+async def checkout_individual_gone():
+    return GoneResponse(detail=_CHECKOUT_GONE)
 
 
-def _extract_price_id_from_transaction(data: dict) -> str | None:
-    items = data.get("items") or []
-    if not isinstance(items, list):
-        return None
-    for item in items:
-        if not isinstance(item, dict):
-            continue
-        price = item.get("price")
-        if isinstance(price, dict) and price.get("id"):
-            return str(price["id"])
-        if item.get("price_id"):
-            return str(item["price_id"])
-    return None
+@app.post("/checkout/enterprise", response_model=GoneResponse, status_code=410)
+async def checkout_enterprise_gone():
+    return GoneResponse(detail=_CHECKOUT_GONE)
 
-
-def _plan_from_paddle_data(data: dict) -> str:
-    custom = data.get("custom_data") or {}
-    if isinstance(custom, dict):
-        plan = custom.get("plan_type")
-        if plan in (db.PLAN_INDIVIDUAL, db.PLAN_ENTERPRISE):
-            return plan
-    return paddle_config.plan_for_price_id(_extract_price_id_from_transaction(data))
-
-
-async def _resolve_customer_email(data: dict, customer_id: str | None) -> tuple[str | None, str | None]:
-    custom = data.get("custom_data") if isinstance(data.get("custom_data"), dict) else {}
-    email = None
-    name = None
-    customer_obj = data.get("customer")
-    if isinstance(customer_obj, dict):
-        email = customer_obj.get("email") or email
-        name = customer_obj.get("name") or name
-    if isinstance(custom, dict):
-        email = custom.get("email") or email
-        name = custom.get("name") or name
-    if (not email) and customer_id:
-        fetched = paddle_config.fetch_customer(customer_id)
-        if fetched:
-            email = fetched.get("email") or email
-            name = fetched.get("name") or name
-    if email:
-        email = str(email).strip().lower()
-    if name:
-        name = sanitize_text(str(name), max_length=200)
-    return email, name
-
-
-def _create_paddle_checkout(plan_type: str, payload: CheckoutRequest) -> CheckoutResponse:
-    if not paddle_config.is_configured():
-        raise HTTPException(
-            status_code=503,
-            detail="Paddle is not configured (missing PADDLE_API_KEY or PADDLE_PRICE_ID_*).",
-        )
-    try:
-        data = paddle_config.create_checkout_transaction(
-            plan_type=plan_type,
-            success_url=payload.success_url,
-            customer_email=str(payload.email).strip().lower() if payload.email else None,
-        )
-    except Exception as exc:  # noqa: BLE001
-        logger.exception("Paddle checkout create failed")
-        raise HTTPException(status_code=502, detail=f"Paddle checkout failed: {exc}") from exc
-    checkout = data.get("checkout") if isinstance(data.get("checkout"), dict) else {}
-    url = (checkout or {}).get("url")
-    if not url:
-        raise HTTPException(status_code=502, detail="Paddle did not return a checkout URL")
-    return CheckoutResponse(
-        checkout_url=str(url),
-        transaction_id=str(data["id"]) if data.get("id") else None,
-    )
-
-
-@app.get("/checkout/config", response_model=CheckoutConfigResponse)
-async def checkout_config():
-    env = "sandbox" if paddle_config.is_sandbox() else "production"
-    return CheckoutConfigResponse(
-        configured=paddle_config.is_configured() or bool(paddle_config.PADDLE_CLIENT_TOKEN),
-        environment=env,  # type: ignore[arg-type]
-        client_token=paddle_config.PADDLE_CLIENT_TOKEN or None,
-        price_id_individual=paddle_config.PADDLE_PRICE_ID_INDIVIDUAL or None,
-        price_id_enterprise=paddle_config.PADDLE_PRICE_ID_ENTERPRISE or None,
-    )
-
-
-@app.post("/checkout/individual", response_model=CheckoutResponse)
-async def checkout_individual(payload: CheckoutRequest):
-    return _create_paddle_checkout(db.PLAN_INDIVIDUAL, payload)
-
-
-@app.post("/checkout/enterprise", response_model=CheckoutResponse)
-async def checkout_enterprise(payload: CheckoutRequest):
-    return _create_paddle_checkout(db.PLAN_ENTERPRISE, payload)
-
-
-async def _provision_from_paddle(event_type: str, data: dict, customer_id: str | None) -> tuple[dict | None, str]:
-    email, name = await _resolve_customer_email(data, customer_id)
-    plan_type = _plan_from_paddle_data(data)
-    existing = await db.get_user_by_paddle_customer(customer_id) if customer_id else None
-    if existing:
-        user = await db.reactivate_user_license(
-            existing["id"], plan_type=plan_type, paddle_customer_id=customer_id
-        )
-        return user, "renewed"
-    if email and await db.get_user_by_email(email):
-        prior = await db.get_user_by_email(email)
-        user = await db.reactivate_user_license(
-            prior["id"], plan_type=plan_type, paddle_customer_id=customer_id
-        )
-        return user, "renewed_email"
-    if email:
-        user = await db.create_user(
-            email=email,
-            name=name or email.split("@")[0],
-            plan_type=plan_type,
-            paddle_customer_id=customer_id,
-        )
-        return user, "created"
-    logger.warning("[paddle] %s without resolvable email (customer=%s)", event_type, customer_id)
-    return None, "noop"
-
-
-async def handle_paddle_event(event: dict) -> dict:
-    event_type = event.get("event_type") or event.get("type") or ""
-    data = event.get("data") if isinstance(event.get("data"), dict) else {}
-    event_id = event.get("event_id") or event.get("notification_id")
-    customer_id = data.get("customer_id")
-    if customer_id is not None:
-        customer_id = str(customer_id)
-
-    user_id: str | None = None
-    action = "ignored"
-
-    if event_type in ("transaction.completed", "subscription.activated"):
-        user, action = await _provision_from_paddle(event_type, data, customer_id)
-        if user:
-            user_id = str(user["id"])
-            logger.info(
-                "[paddle] %s -> user %s (%s) action=%s",
-                event_type, user["id"], user["email"], action,
-            )
-    elif event_type in ("subscription.past_due", "transaction.payment_failed"):
-        user = await db.get_user_by_paddle_customer(customer_id) if customer_id else None
-        if user:
-            await db.update_status(user["id"], db.STATUS_PAUSED)
-            user_id = str(user["id"])
-            action = "paused"
-        else:
-            action = "noop"
-    elif event_type in ("subscription.canceled", "subscription.paused"):
-        user = await db.get_user_by_paddle_customer(customer_id) if customer_id else None
-        if user:
-            new_status = db.STATUS_PAUSED if event_type == "subscription.paused" else db.STATUS_EXPIRED
-            await db.update_status(user["id"], new_status)
-            user_id = str(user["id"])
-            action = "paused" if new_status == db.STATUS_PAUSED else "expired"
-        else:
-            action = "noop"
-
-    try:
-        await db.record_paddle_webhook_event(
-            event_type=str(event_type),
-            event_id=str(event_id) if event_id else None,
-            paddle_customer_id=customer_id,
-            user_id=user_id,
-            payload=json.dumps(event)[:50_000],
-        )
-    except Exception:  # noqa: BLE001
-        logger.exception("Failed to persist paddle webhook audit row")
-
-    return {"action": action, "event_type": event_type, "user_id": user_id}
-
-
-@app.post("/webhook/paddle")
-async def paddle_webhook(request: Request):
-    if not paddle_config.is_webhook_configured():
-        raise HTTPException(status_code=503, detail="Paddle webhook secret not configured")
-    raw = await request.body()
-    sig_header = request.headers.get("paddle-signature") or request.headers.get("Paddle-Signature", "")
-    if not paddle_config.verify_webhook_signature(raw, sig_header):
-        raise HTTPException(status_code=401, detail="Invalid Paddle signature")
-    try:
-        event = json.loads(raw.decode("utf-8"))
-    except json.JSONDecodeError as exc:
-        raise HTTPException(status_code=400, detail="Invalid JSON payload") from exc
-    if not isinstance(event, dict):
-        raise HTTPException(status_code=400, detail="Invalid event payload")
-    result = await handle_paddle_event(event)
-    return {"ok": True, **result}
-
-
-# ---------------------------------------------------------------------------
-# Retired Stripe webhook (410 Gone)
-# ---------------------------------------------------------------------------
 
 @app.post("/webhook/stripe", response_model=GoneResponse, status_code=410)
 async def stripe_webhook_gone():
-    return GoneResponse(detail=_STRIPE_GONE, alternative=_STRIPE_GONE)
+    return GoneResponse(detail=_WEBHOOK_GONE, alternative=_WEBHOOK_GONE)

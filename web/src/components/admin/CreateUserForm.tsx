@@ -46,7 +46,7 @@ export default function CreateUserForm({ onCreated }: CreateUserFormProps) {
     >
       <h3 className="text-lg font-semibold text-zinc-50">Create user manually</h3>
       <p className="text-sm text-zinc-400">
-        Owner bypass — provisions a license without Stripe checkout.
+        Owner bypass — provisions a license without Paddle checkout.
       </p>
       <div className="grid gap-3 sm:grid-cols-3">
         <input

@@ -15,7 +15,9 @@ asyncpg
 sqlalchemy
 
 # --- Payments ---
-# Stripe removed: organization invoicing replaces self-serve checkout.
+
+# --- Payments (Paddle Billing via REST; no Stripe SDK) ---
+requests
 
 # --- Prediction engine (Streamlit dashboard + models) ---
 streamlit

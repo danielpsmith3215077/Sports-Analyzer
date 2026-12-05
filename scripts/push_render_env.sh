@@ -34,10 +34,12 @@ load_dotenv_key DATABASE_URL
 load_dotenv_key DEMO_ACCESS_TOKEN
 load_dotenv_key SAAS_API_URL
 load_dotenv_key ADMIN_API_KEY
-load_dotenv_key STRIPE_SECRET_KEY
-load_dotenv_key STRIPE_WEBHOOK_SECRET
-load_dotenv_key STRIPE_INDIVIDUAL_PRICE_ID
-load_dotenv_key STRIPE_ENTERPRISE_PRICE_ID
+load_dotenv_key PADDLE_API_KEY
+load_dotenv_key PADDLE_WEBHOOK_SECRET
+load_dotenv_key PADDLE_ENVIRONMENT
+load_dotenv_key PADDLE_PRICE_ID_INDIVIDUAL
+load_dotenv_key PADDLE_PRICE_ID_ENTERPRISE
+load_dotenv_key PADDLE_CLIENT_TOKEN
 
 if [[ -z "${RENDER_API_KEY:-}" ]]; then
   echo "============================================================"
@@ -64,11 +66,11 @@ if [[ -z "${DATABASE_URL:-}" ]]; then
   exit 1
 fi
 
-echo "[push] sportsanalyzer-api ← DATABASE_URL ADMIN_API_KEY (+ Stripe if present)"
+echo "[push] sportsanalyzer-api ← DATABASE_URL ADMIN_API_KEY (+ Paddle if present)"
 python3 scripts/render_set_env.py sportsanalyzer-api \
   DATABASE_URL ADMIN_API_KEY \
-  STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET \
-  STRIPE_INDIVIDUAL_PRICE_ID STRIPE_ENTERPRISE_PRICE_ID
+  PADDLE_API_KEY PADDLE_WEBHOOK_SECRET PADDLE_ENVIRONMENT \
+  PADDLE_PRICE_ID_INDIVIDUAL PADDLE_PRICE_ID_ENTERPRISE PADDLE_CLIENT_TOKEN
 
 echo "[push] sportsanalyzer-dashboard ← DEMO_ACCESS_TOKEN SAAS_API_URL"
 python3 scripts/render_set_env.py sportsanalyzer-dashboard \

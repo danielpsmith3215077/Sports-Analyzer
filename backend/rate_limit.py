@@ -88,7 +88,7 @@ def _is_admin_path(path: str) -> bool:
 
 
 def _is_checkout_path(path: str) -> bool:
-    # Retired Stripe checkout + public invoice request form share this bucket.
+    # Paddle checkout session creation + optional public invoice-request form.
     return path.startswith("/checkout") or path == "/invoice-requests"
 
 

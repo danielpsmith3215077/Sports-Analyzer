@@ -10,8 +10,9 @@ Usage (put near the top of app.py, after st.set_page_config):
 
 Environment:
     SAAS_API_URL  backend base URL (default http://localhost:8000)
-    APP_URL       this app's public URL, used for Stripe success/cancel redirects
-                  (default http://localhost:8501)
+    APP_URL       this app's public URL (default http://localhost:8501)
+    MARKETING_URL marketing site for enterprise invoice requests
+                  (default https://sportsanalyzer-web.vercel.app)
 """
 
 import os
@@ -21,6 +22,9 @@ import streamlit as st
 
 API_URL = os.environ.get("SAAS_API_URL", "http://localhost:8000").rstrip("/")
 APP_URL = os.environ.get("APP_URL", "http://localhost:8501").rstrip("/")
+MARKETING_URL = os.environ.get(
+    "MARKETING_URL", "https://sportsanalyzer-web.vercel.app"
+).rstrip("/")
 DEMO_ACCESS_TOKEN = os.environ.get("DEMO_ACCESS_TOKEN", "").strip()
 
 _TOKEN_KEY = "access_token"
@@ -44,54 +48,19 @@ def _validate(token: str):
         return None
 
 
-def _get_checkout_url(plan_type: str):
-    try:
-        resp = requests.post(
-            f"{API_URL}/checkout/{plan_type}",
-            json={
-                "success_url": f"{APP_URL}/?checkout=success",
-                "cancel_url": f"{APP_URL}/?checkout=cancel",
-            },
-            timeout=15,
-        )
-        if resp.status_code == 200:
-            return resp.json().get("checkout_url"), None
-        try:
-            detail = resp.json().get("detail", resp.text)
-        except Exception:  # noqa: BLE001
-            detail = resp.text
-        return None, detail
-    except Exception as e:  # noqa: BLE001
-        return None, str(e)
-
-
-def _render_checkout_options():
-    st.subheader("Purchase access")
+def _render_invoice_cta():
+    st.subheader("Need access?")
     st.write(
-        "Choose a plan to start a subscription. After checkout you'll receive an "
-        "access token to paste above."
+        "Enterprise seats are provisioned by organization invoice. "
+        "Request access on the marketing site — the owner will send an invoice "
+        "and return your access token."
     )
-    # Web-only billing (Apple Guideline 3.1.3(b) Multiplatform Services): these
-    # buttons open Stripe-hosted web checkout. The mobile wrapper never shows an
-    # in-app purchase form — it links out to the web to activate a license.
-    st.caption("Secure billing is handled on the web via Stripe-hosted checkout.")
-    c1, c2 = st.columns(2)
-    for col, plan, label in [
-        (c1, "individual", "Individual plan"),
-        (c2, "enterprise", "Enterprise plan"),
-    ]:
-        with col:
-            url, err = _get_checkout_url(plan)
-            if url:
-                st.link_button(f"Subscribe — {label}", url, use_container_width=True)
-            else:
-                st.button(
-                    f"Subscribe — {label} (unavailable)",
-                    disabled=True,
-                    use_container_width=True,
-                    key=f"cb_{plan}",
-                )
-                st.caption(f"Checkout unavailable: {err}")
+    st.link_button(
+        "Request enterprise access / Get an invoice",
+        f"{MARKETING_URL}/#enterprise",
+        use_container_width=True,
+    )
+    st.caption("Self-serve card checkout is retired.")
 
 
 def _render_gate(error_message: str | None = None):
@@ -117,7 +86,7 @@ def _render_gate(error_message: str | None = None):
         st.rerun()
 
     st.divider()
-    _render_checkout_options()
+    _render_invoice_cta()
     st.stop()
 
 
@@ -156,7 +125,10 @@ def enforce_license():
     # Valid — show a small expiry caption and a log-out control in the sidebar.
     days = result.get("days_remaining", 0)
     if _is_demo_token(token):
-        st.info("**DEMO MODE** — Investor preview. Subscribe for full production access.")
+        st.info(
+            "**DEMO MODE** — Investor preview. Request an enterprise invoice "
+            "for full production access."
+        )
     st.caption(f"✅ Access valid · plan: {result.get('plan_type', '?')} · expires in {days} days")
     with st.sidebar:
         st.markdown("### Account")

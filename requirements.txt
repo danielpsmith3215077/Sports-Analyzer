@@ -15,7 +15,7 @@ asyncpg
 sqlalchemy
 
 # --- Payments ---
-stripe
+# Stripe removed: organization invoicing replaces self-serve checkout.
 
 # --- Prediction engine (Streamlit dashboard + models) ---
 streamlit

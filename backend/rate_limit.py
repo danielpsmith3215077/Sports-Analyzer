@@ -3,7 +3,7 @@ backend/rate_limit.py
 IP-based request rate limiting for the FastAPI API layer.
 
 Threat mitigated: credential stuffing, brute-force admin key guessing,
-Stripe webhook replay floods, and general DoS at the application tier.
+public invoice-request spam, and general DoS at the application tier.
 
 Uses an in-memory sliding window by default. Set REDIS_URL to share counters
 across multiple uvicorn workers or Render instances (optional).
@@ -42,7 +42,7 @@ RATE_LIMIT_ADMIN_WINDOW_SECONDS: int = int(
     os.environ.get("RATE_LIMIT_ADMIN_WINDOW_SECONDS", "60")
 )
 
-# Checkout endpoints (mitigates Stripe session spam)
+# Public invoice-request / retired checkout paths (mitigates lead spam)
 RATE_LIMIT_CHECKOUT_REQUESTS: int = int(
     os.environ.get("RATE_LIMIT_CHECKOUT_REQUESTS", "20")
 )
@@ -77,13 +77,19 @@ class RateLimitRule:
 
 
 def _is_admin_path(path: str) -> bool:
-    return path.startswith("/admin") or path.startswith("/users") or path.startswith(
-        "/enterprise"
+    return (
+        path.startswith("/admin")
+        or path.startswith("/users")
+        or path.startswith("/enterprise")
+        or path.startswith("/organizations")
+        or path.startswith("/invoices")
+        or path.startswith("/invoice-requests/")
     )
 
 
 def _is_checkout_path(path: str) -> bool:
-    return path.startswith("/checkout")
+    # Retired Stripe checkout + public invoice request form share this bucket.
+    return path.startswith("/checkout") or path == "/invoice-requests"
 
 
 def _is_validate_path(path: str) -> bool:
@@ -205,10 +211,9 @@ def enforce_rate_limit(request: Request) -> None:
     if not RATE_LIMIT_ENABLED:
         return
 
-    # Health checks and Stripe webhooks must never be rate-limited:
-    # Render keep-alive and Stripe retry semantics depend on reliable 2xx/4xx.
+    # Health checks must never be rate-limited (Render keep-alive).
     path = request.url.path
-    if path in ("/", "/api/healthcheck", "/webhook/stripe"):
+    if path in ("/", "/api/healthcheck"):
         return
 
     rule = _rule_for_path(path)

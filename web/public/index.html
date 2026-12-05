@@ -33,11 +33,9 @@
     p { margin: 0; color: #9aa4b2; max-width: 30rem; }
     a.btn {
       display: inline-block; padding: 0.75rem 1.5rem; border-radius: 10px;
-      background: linear-gradient(135deg, #63b3ed, #4c8dd6); color: #08111f;
+      background: linear-gradient(135deg, #c9a96e, #a8894f); color: #161412;
       font-weight: 600; text-decoration: none;
     }
-    /* Hidden in native wrappers via app.js (web-only billing compliance). */
-    #billing.native-hidden { display: none !important; }
   </style>
 </head>
 <body>
@@ -47,9 +45,8 @@
   <a class="btn" id="launch" href="#">Open dashboard</a>
 
   <div id="billing">
-    <p style="margin-top:1.5rem">Need access? Start a subscription on the web.</p>
-    <a class="btn" id="checkout-individual" href="/checkout/individual">Individual plan</a>
-    <a class="btn" id="checkout-enterprise" href="/checkout/enterprise">Enterprise plan</a>
+    <p style="margin-top:1.5rem">Need access? Request an organization invoice on the web.</p>
+    <a class="btn" id="request-invoice" href="/#enterprise">Request enterprise access</a>
   </div>
 
   <script src="/app.js"></script>

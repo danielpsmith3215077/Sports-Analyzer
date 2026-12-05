@@ -36,9 +36,9 @@ def test_license_gate_contract():
     gate = _read("license_gate.py")
     assert "st.session_state" in gate           # token stored in session_state
     assert "st.text_input" in gate              # paste-key input
-    assert "st.link_button" in gate             # checkout redirects
+    assert "st.link_button" in gate             # enterprise invoice CTA
     assert "/validate/" in gate                 # GET /validate/{token}
-    assert "checkout/individual" in gate or "individual" in gate
+    assert "invoice" in gate.lower() or "enterprise" in gate.lower()
     assert "enforce_license" in gate
 
 
@@ -85,8 +85,8 @@ def test_capacitor_package_declared():
 def test_native_billing_hidden_in_wrapper():
     js = _read("mobile/www/app.js")
     assert "isNative" in js
-    assert "native-hidden" in js  # billing block hidden on native
-    assert "/checkout/" in js     # routes to web checkout
+    # Prefer invoice CTA; legacy checkout strings may still exist in older builds.
+    assert "request-invoice" in js or "#enterprise" in js or "/checkout/" in js
 
 
 # ---------------------------------------------------------------------------

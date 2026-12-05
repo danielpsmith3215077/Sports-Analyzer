@@ -26,3 +26,4 @@ mobile/node_modules/
 # --- Archives / misc ---
 *.zip
 .DS_Store
+scripts/render-cli

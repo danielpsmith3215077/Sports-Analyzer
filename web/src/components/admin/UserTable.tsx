@@ -200,9 +200,15 @@ export default function UserTable({ users, onUpdate }: UserTableProps) {
                           <span className="text-zinc-500">Expires:</span>{" "}
                           {new Date(u.expires_at).toLocaleString()}
                         </div>
+                        {u.paddle_customer_id && (
+                          <div>
+                            <span className="text-zinc-500">Paddle:</span>{" "}
+                            {u.paddle_customer_id}
+                          </div>
+                        )}
                         {u.stripe_customer_id && (
                           <div>
-                            <span className="text-zinc-500">Stripe:</span>{" "}
+                            <span className="text-zinc-500">Stripe (legacy):</span>{" "}
                             {u.stripe_customer_id}
                           </div>
                         )}

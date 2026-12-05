@@ -48,19 +48,19 @@ const securityHeaders = [
     value: "0",
   },
   {
-    // Allow API + dashboard + Stripe checkout redirects; deny inline scripts except Next bootstrap.
+    // Allow API + dashboard + Paddle.js checkout; deny inline scripts except Next bootstrap.
     key: "Content-Security-Policy",
     value: [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline'",
-      "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: blob:",
+      "script-src 'self' 'unsafe-inline' https://cdn.paddle.com https://sandbox-cdn.paddle.com",
+      "style-src 'self' 'unsafe-inline' https://cdn.paddle.com https://sandbox-cdn.paddle.com",
+      "img-src 'self' data: blob: https://cdn.paddle.com https://sandbox-cdn.paddle.com",
       "font-src 'self' data:",
-      `connect-src 'self' ${API_BASE} ${DASHBOARD_BASE} https://api.stripe.com`,
-      "frame-src https://checkout.stripe.com https://js.stripe.com",
+      `connect-src 'self' ${API_BASE} ${DASHBOARD_BASE} https://api.paddle.com https://sandbox-api.paddle.com https://cdn.paddle.com https://sandbox-cdn.paddle.com`,
+      "frame-src https://buy.paddle.com https://sandbox-buy.paddle.com https://cdn.paddle.com https://sandbox-cdn.paddle.com",
       "frame-ancestors 'none'",
       "base-uri 'self'",
-      "form-action 'self' https://checkout.stripe.com",
+      "form-action 'self' https://buy.paddle.com https://sandbox-buy.paddle.com",
       "upgrade-insecure-requests",
     ].join("; "),
   },

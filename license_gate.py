@@ -11,7 +11,7 @@ Usage (put near the top of app.py, after st.set_page_config):
 Environment:
     SAAS_API_URL  backend base URL (default http://localhost:8000)
     APP_URL       this app's public URL (default http://localhost:8501)
-    MARKETING_URL marketing site for enterprise invoice requests
+    MARKETING_URL marketing site for Paddle checkout
                   (default https://sportsanalyzer-web.vercel.app)
 """
 
@@ -48,19 +48,18 @@ def _validate(token: str):
         return None
 
 
-def _render_invoice_cta():
+def _render_subscribe_cta():
     st.subheader("Need access?")
     st.write(
-        "Enterprise seats are provisioned by organization invoice. "
-        "Request access on the marketing site — the owner will send an invoice "
-        "and return your access token."
+        "Subscribe on the marketing site via secure Paddle checkout. "
+        "After payment, your access token unlocks this dashboard."
     )
     st.link_button(
-        "Request enterprise access / Get an invoice",
-        f"{MARKETING_URL}/#enterprise",
+        "Subscribe on the web",
+        f"{MARKETING_URL}/#subscribe",
         use_container_width=True,
     )
-    st.caption("Self-serve card checkout is retired.")
+    st.caption("Secure billing is handled on the web via Paddle Checkout.")
 
 
 def _render_gate(error_message: str | None = None):
@@ -86,7 +85,7 @@ def _render_gate(error_message: str | None = None):
         st.rerun()
 
     st.divider()
-    _render_invoice_cta()
+    _render_subscribe_cta()
     st.stop()
 
 
@@ -126,8 +125,8 @@ def enforce_license():
     days = result.get("days_remaining", 0)
     if _is_demo_token(token):
         st.info(
-            "**DEMO MODE** — Investor preview. Request an enterprise invoice "
-            "for full production access."
+            "**DEMO MODE** — Investor preview. Subscribe via Paddle on the "
+            "marketing site for full production access."
         )
     st.caption(f"✅ Access valid · plan: {result.get('plan_type', '?')} · expires in {days} days")
     with st.sidebar:

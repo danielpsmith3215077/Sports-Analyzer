@@ -7,6 +7,7 @@ export interface User {
   name: string | null;
   plan_type: string;
   access_token: string;
+  paddle_customer_id: string | null;
   stripe_customer_id: string | null;
   parent_enterprise_id: string | null;
   organization_id: string | null;

@@ -48,7 +48,12 @@ def _normalize_db_url(raw: str) -> str:
 
 
 def _is_placeholder(raw: str) -> bool:
-    return (not raw) or any(m in raw for m in _PLACEHOLDER_MARKERS) or raw.startswith("sqlite")
+    # sqlite+aiosqlite is allowed for local pytest; production uses Postgres.
+    if not raw or any(m in raw for m in _PLACEHOLDER_MARKERS):
+        return True
+    if raw.startswith("sqlite") and not raw.startswith("sqlite+aiosqlite"):
+        return True
+    return False
 
 
 # Resolve lazily so the module (and the /api/healthcheck route) can import even
@@ -99,7 +104,8 @@ VALID_STATUSES = {STATUS_ACTIVE, STATUS_PAUSED, STATUS_EXPIRED, STATUS_REVOKED}
 
 USER_COLUMNS = [
     "id", "email", "name", "plan_type", "access_token", "stripe_customer_id",
-    "parent_enterprise_id", "organization_id", "created_at", "expires_at", "status",
+    "paddle_customer_id", "parent_enterprise_id", "organization_id",
+    "created_at", "expires_at", "status",
 ]
 
 ORG_STATUS_ACTIVE = "active"
@@ -157,6 +163,7 @@ SCHEMA_STATEMENTS: list[str] = [
                                  CHECK (plan_type IN ('individual','enterprise')),
         access_token         TEXT NOT NULL UNIQUE,
         stripe_customer_id   TEXT,
+        paddle_customer_id   TEXT,
         parent_enterprise_id TEXT REFERENCES users(id),
         organization_id      TEXT REFERENCES organizations(id),
         created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -165,15 +172,17 @@ SCHEMA_STATEMENTS: list[str] = [
                                  CHECK (status IN ('active','paused','expired','revoked'))
     );
     """,
-    # Existing deployments created users before organization_id existed.
+    # Existing deployments created users before organization_id / paddle columns.
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS organization_id TEXT REFERENCES organizations(id);",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS paddle_customer_id TEXT;",
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_access_token ON users (access_token);",
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users (email);",
     "CREATE INDEX IF NOT EXISTS idx_users_status ON users (status);",
     "CREATE INDEX IF NOT EXISTS idx_users_parent ON users (parent_enterprise_id);",
     "CREATE INDEX IF NOT EXISTS idx_users_stripe_cust ON users (stripe_customer_id);",
+    "CREATE INDEX IF NOT EXISTS idx_users_paddle_cust ON users (paddle_customer_id);",
     "CREATE INDEX IF NOT EXISTS idx_users_organization ON users (organization_id);",
-    # --- invoices (org invoicing replaces Stripe self-serve checkout) -------
+    # --- invoices (optional B2B admin; self-serve uses Paddle) -------
     """
     CREATE TABLE IF NOT EXISTS invoices (
         id              TEXT PRIMARY KEY,
@@ -224,6 +233,20 @@ SCHEMA_STATEMENTS: list[str] = [
     """,
     "CREATE INDEX IF NOT EXISTS idx_webhook_event_type ON stripe_webhook_events (event_type);",
     "CREATE INDEX IF NOT EXISTS idx_webhook_customer ON stripe_webhook_events (stripe_customer_id);",
+    # --- Paddle webhook audit ----------------------------------------------
+    """
+    CREATE TABLE IF NOT EXISTS paddle_webhook_events (
+        id                  TEXT PRIMARY KEY,
+        event_id            TEXT UNIQUE,
+        event_type          TEXT NOT NULL,
+        paddle_customer_id  TEXT,
+        user_id             TEXT REFERENCES users(id),
+        payload             JSONB,
+        received_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_paddle_webhook_event_type ON paddle_webhook_events (event_type);",
+    "CREATE INDEX IF NOT EXISTS idx_paddle_webhook_customer ON paddle_webhook_events (paddle_customer_id);",
     # --- match telemetry analytics logs ------------------------------------
     """
     CREATE TABLE IF NOT EXISTS match_telemetry (
@@ -249,6 +272,7 @@ EXPECTED_TABLES = (
     "invoices",
     "invoice_requests",
     "stripe_webhook_events",
+    "paddle_webhook_events",
     "match_telemetry",
 )
 
@@ -312,10 +336,27 @@ async def ensure_schema() -> None:
     """Idempotently create all required Postgres tables + indexes (within
     DB_SCHEMA if configured, otherwise the default public schema)."""
     db = _require_database()
-    if DB_SCHEMA:
+    if DB_SCHEMA and not DATABASE_URL.startswith("sqlite"):
         await db.execute(f'CREATE SCHEMA IF NOT EXISTS "{DB_SCHEMA}"')
     for statement in SCHEMA_STATEMENTS:
-        await db.execute(statement)
+        sql = statement
+        if DATABASE_URL.startswith("sqlite"):
+            sql = (
+                sql.replace("JSONB", "TEXT")
+                .replace("TIMESTAMPTZ", "TEXT")
+                .replace("DOUBLE PRECISION", "REAL")
+                .replace("DEFAULT now()", "DEFAULT CURRENT_TIMESTAMP")
+            )
+            if "CREATE SCHEMA" in sql or "to_regclass" in sql:
+                continue
+            if "ADD COLUMN IF NOT EXISTS" in sql:
+                # Best-effort; ignore failures on older SQLite.
+                try:
+                    await db.execute(sql)
+                except Exception:
+                    pass
+                continue
+        await db.execute(sql)
 
 
 async def verify_schema() -> dict[str, bool]:
@@ -349,10 +390,12 @@ async def disconnect() -> None:
 _INSERT_SQL = """
 INSERT INTO users (
     id, email, name, plan_type, access_token, stripe_customer_id,
-    parent_enterprise_id, organization_id, created_at, expires_at, status
+    paddle_customer_id, parent_enterprise_id, organization_id,
+    created_at, expires_at, status
 ) VALUES (
     :id, :email, :name, :plan_type, :access_token, :stripe_customer_id,
-    :parent_enterprise_id, :organization_id, :created_at, :expires_at, :status
+    :paddle_customer_id, :parent_enterprise_id, :organization_id,
+    :created_at, :expires_at, :status
 )
 """
 
@@ -365,6 +408,7 @@ async def create_user(
     parent_enterprise_id: str | None = None,
     organization_id: str | None = None,
     stripe_customer_id: str | None = None,
+    paddle_customer_id: str | None = None,
     status: str = STATUS_ACTIVE,
     access_token: str | None = None,
 ) -> dict:
@@ -379,6 +423,7 @@ async def create_user(
         "plan_type": plan_type,
         "access_token": access_token or generate_access_token(),
         "stripe_customer_id": stripe_customer_id,
+        "paddle_customer_id": paddle_customer_id,
         "parent_enterprise_id": parent_enterprise_id,
         "organization_id": organization_id,
         "created_at": created,
@@ -425,6 +470,50 @@ async def get_user_by_stripe_customer(customer_id: str) -> dict | None:
         "SELECT * FROM users WHERE stripe_customer_id = :c", {"c": customer_id}
     )
     return dict(row) if row else None
+
+
+async def get_user_by_paddle_customer(customer_id: str) -> dict | None:
+    db = _require_database()
+    row = await db.fetch_one(
+        "SELECT * FROM users WHERE paddle_customer_id = :c", {"c": customer_id}
+    )
+    return dict(row) if row else None
+
+
+async def set_paddle_customer_id(user_id: str, paddle_customer_id: str) -> dict | None:
+    db = _require_database()
+    await db.execute(
+        "UPDATE users SET paddle_customer_id = :c WHERE id = :id",
+        {"c": paddle_customer_id, "id": user_id},
+    )
+    return await get_user(user_id)
+
+
+async def reactivate_user_license(
+    user_id: str,
+    *,
+    plan_type: str | None = None,
+    paddle_customer_id: str | None = None,
+    expires_at: datetime | None = None,
+) -> dict | None:
+    db = _require_database()
+    sets = ["status = :status", "expires_at = :expires_at"]
+    values: dict = {
+        "id": user_id,
+        "status": STATUS_ACTIVE,
+        "expires_at": expires_at or default_expiry(),
+    }
+    if plan_type is not None:
+        sets.append("plan_type = :plan_type")
+        values["plan_type"] = plan_type
+    if paddle_customer_id is not None:
+        sets.append("paddle_customer_id = :paddle_customer_id")
+        values["paddle_customer_id"] = paddle_customer_id
+    await db.execute(
+        f"UPDATE users SET {', '.join(sets)} WHERE id = :id",
+        values,
+    )
+    return await get_user(user_id)
 
 
 async def update_status(user_id: str, status: str) -> dict | None:
@@ -733,7 +822,7 @@ async def update_invoice_request_status(request_id: str, status: str) -> dict | 
 
 
 # ---------------------------------------------------------------------------
-# Auxiliary logging helpers (legacy Stripe audit + match telemetry)
+# Auxiliary logging helpers (webhook audit + match telemetry)
 # ---------------------------------------------------------------------------
 async def record_webhook_event(
     event_type: str,
@@ -761,6 +850,34 @@ async def record_webhook_event(
         },
     )
 
+
+
+
+async def record_paddle_webhook_event(
+    event_type: str,
+    event_id: str | None = None,
+    paddle_customer_id: str | None = None,
+    user_id: str | None = None,
+    payload: str | None = None,
+) -> None:
+    db = _require_database()
+    await db.execute(
+        """
+        INSERT INTO paddle_webhook_events (id, event_id, event_type,
+            paddle_customer_id, user_id, payload)
+        VALUES (:id, :event_id, :event_type, :paddle_customer_id, :user_id,
+            CAST(:payload AS JSONB))
+        ON CONFLICT (event_id) DO NOTHING
+        """,
+        {
+            "id": new_uuid(),
+            "event_id": event_id,
+            "event_type": event_type,
+            "paddle_customer_id": paddle_customer_id,
+            "user_id": user_id,
+            "payload": payload,
+        },
+    )
 
 async def log_match_telemetry(
     event_name: str,

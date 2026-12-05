@@ -65,8 +65,12 @@ _BLOCKED_UA_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     )
 )
 
-# Paths exempt from UA blocking (Stripe webhooks use Stripe's own UA string).
-_UA_EXEMPT_PATHS = frozenset({"/webhook/stripe", "/api/healthcheck"})
+# Paths exempt from UA blocking (Paddle/legacy Stripe webhooks use vendor UAs).
+_UA_EXEMPT_PATHS = frozenset({
+    "/webhook/paddle",
+    "/webhook/stripe",
+    "/api/healthcheck",
+})
 
 # Control characters except tab/newline/carriage-return (OWASP input validation).
 _CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")

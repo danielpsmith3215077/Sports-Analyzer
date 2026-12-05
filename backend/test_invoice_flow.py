@@ -38,12 +38,28 @@ def client():
         yield c
 
 
-def test_checkout_endpoints_return_410(client: TestClient):
-    for path in ("/checkout/individual", "/checkout/enterprise", "/webhook/stripe"):
-        res = client.post(path, json={})
-        assert res.status_code == 410
-        body = res.json()
-        assert "detail" in body
+def test_stripe_webhook_still_gone(client: TestClient):
+    res = client.post("/webhook/stripe", json={})
+    assert res.status_code == 410
+
+
+def test_checkout_config_public(client: TestClient):
+    res = client.get("/checkout/config")
+    assert res.status_code == 200
+    body = res.json()
+    assert "configured" in body
+    assert body["environment"] in ("sandbox", "production")
+
+
+def test_checkout_requires_paddle_config(client: TestClient):
+    res = client.post(
+        "/checkout/individual",
+        json={
+            "success_url": "https://sportsanalyzer-web.vercel.app/?checkout=success",
+            "cancel_url": "https://sportsanalyzer-web.vercel.app/?checkout=cancel",
+        },
+    )
+    assert res.status_code in (200, 502, 503)
 
 
 def test_org_invoice_mark_paid_creates_license(client: TestClient):

@@ -202,7 +202,7 @@ def render_dashboard():
         )
         return
     if not users:
-        st.info("No users yet. Create seats via the admin API or through Paddle checkout.")
+        st.info("No users yet. Create seats via the admin API or by marking an organization invoice paid.")
         return
 
     # --- Summary metrics deck ---------------------------------------------

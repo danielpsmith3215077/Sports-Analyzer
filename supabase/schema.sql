@@ -3,7 +3,7 @@
 -- Idempotent: safe to run repeatedly. Mirrored by backend/db.py SCHEMA_STATEMENTS
 -- and applied automatically by backend/init_db.py / ensure_schema on startup.
 --
--- Billing model: Paddle Billing self-serve checkout (+ optional org invoices).
+-- Billing model: organization invoicing (not Stripe self-serve checkout).
 
 -- ---------------------------------------------------------------------------
 -- Organizations (B2B billing accounts)
@@ -32,7 +32,6 @@ CREATE TABLE IF NOT EXISTS users (
                              CHECK (plan_type IN ('individual','enterprise')),
     access_token         TEXT NOT NULL UNIQUE,
     stripe_customer_id   TEXT,
-    paddle_customer_id   TEXT,
     parent_enterprise_id TEXT REFERENCES users(id),
     organization_id      TEXT REFERENCES organizations(id),
     created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -48,8 +47,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users (email);
 CREATE INDEX IF NOT EXISTS idx_users_status ON users (status);
 CREATE INDEX IF NOT EXISTS idx_users_parent ON users (parent_enterprise_id);
 CREATE INDEX IF NOT EXISTS idx_users_stripe_cust ON users (stripe_customer_id);
-ALTER TABLE users ADD COLUMN IF NOT EXISTS paddle_customer_id TEXT;
-CREATE INDEX IF NOT EXISTS idx_users_paddle_cust ON users (paddle_customer_id);
 CREATE INDEX IF NOT EXISTS idx_users_organization ON users (organization_id);
 
 -- ---------------------------------------------------------------------------
@@ -108,21 +105,6 @@ CREATE TABLE IF NOT EXISTS stripe_webhook_events (
 
 CREATE INDEX IF NOT EXISTS idx_webhook_event_type ON stripe_webhook_events (event_type);
 CREATE INDEX IF NOT EXISTS idx_webhook_customer ON stripe_webhook_events (stripe_customer_id);
-
--- ---------------------------------------------------------------------------
--- Paddle Billing webhook events
--- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS paddle_webhook_events (
-    id                  TEXT PRIMARY KEY,
-    event_id            TEXT UNIQUE,
-    event_type          TEXT NOT NULL,
-    paddle_customer_id  TEXT,
-    user_id             TEXT REFERENCES users(id),
-    payload             JSONB,
-    received_at         TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS idx_paddle_webhook_event_type ON paddle_webhook_events (event_type);
-CREATE INDEX IF NOT EXISTS idx_paddle_webhook_customer ON paddle_webhook_events (paddle_customer_id);
 
 -- ---------------------------------------------------------------------------
 -- Match telemetry analytics logs

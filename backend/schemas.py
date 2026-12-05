@@ -7,7 +7,6 @@ Strict validation enforces least-privilege input boundaries — oversized or
 malformed payloads are rejected before reaching the database layer.
 """
 
-import re
 from datetime import datetime
 from typing import Any, Literal, Optional
 
@@ -25,27 +24,7 @@ MAX_ORG_NAME_LENGTH = 200
 MAX_INVOICE_NUMBER_LENGTH = 32
 MAX_CURRENCY_LENGTH = 8
 
-
 VALID_PLAN_TYPES = ("individual", "enterprise")
-
-# HTTPS-only checkout redirects in production; localhost allowed for dev.
-_CHECKOUT_URL_RE = re.compile(
-    r"^https://[a-zA-Z0-9._~:/?#\[\]@!$&'()*+,;=%-]+$",
-    re.IGNORECASE,
-)
-_LOCAL_CHECKOUT_URL_RE = re.compile(
-    r"^http://(localhost|127\.0\.0\.1)(:\d+)?/[a-zA-Z0-9._~:/?#\[\]@!$&'()*+,;=%-]*$",
-    re.IGNORECASE,
-)
-
-
-def _validate_checkout_url(url: str) -> str:
-    url = url.strip()
-    if len(url) > MAX_URL_LENGTH:
-        raise ValueError(f"URL must be at most {MAX_URL_LENGTH} characters")
-    if _CHECKOUT_URL_RE.match(url) or _LOCAL_CHECKOUT_URL_RE.match(url):
-        return url
-    raise ValueError("success_url and cancel_url must be HTTPS (or http://localhost for dev)")
 
 
 class UserCreate(BaseModel):
@@ -69,38 +48,12 @@ class EnterpriseInvite(BaseModel):
         return v.strip()
 
 
-
-
-class CheckoutRequest(BaseModel):
-    success_url: str = Field(max_length=MAX_URL_LENGTH)
-    cancel_url: str = Field(max_length=MAX_URL_LENGTH)
-    email: Optional[EmailStr] = Field(default=None, max_length=MAX_EMAIL_LENGTH)
-
-    @field_validator("success_url", "cancel_url")
-    @classmethod
-    def validate_redirect_urls(cls, v: str) -> str:
-        return _validate_checkout_url(v)
-
-
-class CheckoutResponse(BaseModel):
-    checkout_url: str = Field(max_length=MAX_URL_LENGTH)
-    transaction_id: Optional[str] = Field(default=None, max_length=64)
-
-
-class CheckoutConfigResponse(BaseModel):
-    configured: bool
-    environment: Literal["sandbox", "production"]
-    client_token: Optional[str] = Field(default=None, max_length=256)
-    price_id_individual: Optional[str] = Field(default=None, max_length=64)
-    price_id_enterprise: Optional[str] = Field(default=None, max_length=64)
-
 class UserOut(BaseModel):
     id: str = Field(max_length=36)
     email: str = Field(max_length=MAX_EMAIL_LENGTH)
     name: Optional[str] = Field(default=None, max_length=MAX_NAME_LENGTH)
     plan_type: str = Field(max_length=MAX_PLAN_TYPE_LENGTH)
     access_token: str = Field(max_length=MAX_TOKEN_LENGTH)
-    paddle_customer_id: Optional[str] = Field(default=None, max_length=255)
     stripe_customer_id: Optional[str] = Field(default=None, max_length=255)
     parent_enterprise_id: Optional[str] = Field(default=None, max_length=36)
     organization_id: Optional[str] = Field(default=None, max_length=36)
@@ -255,4 +208,4 @@ class InvoiceRequestStatusUpdate(BaseModel):
 
 class GoneResponse(BaseModel):
     detail: str
-    alternative: str = "Use Paddle checkout via POST /checkout/individual|/checkout/enterprise or Paddle.js."
+    alternative: str = "Request enterprise access via /invoice-requests or the marketing site form."

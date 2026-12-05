@@ -1,4 +1,6 @@
-# Backend (Cloud Core + Paddle Billing) dependencies.
+# Backend (Cloud Core + organization invoicing) dependencies.
+# Install with:  pip install -r backend/requirements.txt
+# Note: stripe is intentionally omitted — self-serve checkout is retired.
 fastapi
 uvicorn
 databases

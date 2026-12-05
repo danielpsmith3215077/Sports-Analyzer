@@ -1,8 +1,7 @@
 import BackendStatusBadge from "@/components/BackendStatusBadge";
-import CheckoutButton from "@/components/CheckoutButton";
-import CheckoutStatusBanner from "@/components/CheckoutStatusBanner";
 import DashboardAccessCard from "@/components/DashboardAccessCard";
 import DemoAccessButton from "@/components/DemoAccessButton";
+import InvoiceRequestForm from "@/components/InvoiceRequestForm";
 import Link from "next/link";
 
 const LAYERS = [
@@ -48,8 +47,8 @@ export default function Home() {
             </p>
 
             <div className="sa-reveal sa-reveal-delay-4 mt-10 flex flex-col gap-3 sm:flex-row sm:items-center">
-              <a href="#subscribe" className="sa-btn sa-btn-primary">
-                Subscribe
+              <a href="#enterprise" className="sa-btn sa-btn-primary">
+                Request enterprise access
               </a>
               <DemoAccessButton
                 label="View Live Demo"
@@ -61,10 +60,6 @@ export default function Home() {
       </header>
 
       <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col gap-20 px-6 pb-24 sm:px-10 lg:px-12">
-        <div className="w-full">
-          <CheckoutStatusBanner />
-        </div>
-
         {/* Model layers — below fold */}
         <section aria-labelledby="model-heading" className="max-w-3xl">
           <p className="sa-eyebrow">Methodology</p>
@@ -94,29 +89,31 @@ export default function Home() {
           </ul>
         </section>
 
-        {/* Pricing — cards only where interaction lives */}
-        <section id="subscribe" aria-labelledby="pricing-heading" className="scroll-mt-12">
+        {/* Enterprise invoicing CTA */}
+        <section id="enterprise" aria-labelledby="pricing-heading" className="scroll-mt-12">
           <div className="max-w-xl">
             <p className="sa-eyebrow">Access</p>
             <h2
               id="pricing-heading"
               className="sa-display mt-3 text-3xl text-[var(--foreground)] sm:text-4xl"
             >
-              Licensed seats
+              Enterprise by invoice
             </h2>
             <p className="mt-4 text-[var(--muted-strong)]">
-              Secure Paddle checkout. Instant dashboard access once licensed.
+              Organization seats are provisioned after invoice payment — no
+              self-serve card checkout.
             </p>
           </div>
 
-          <div className="mt-10 grid w-full grid-cols-1 gap-5 sm:grid-cols-2">
-            <article className="sa-card sa-card-featured flex flex-col gap-5">
+          <div className="mt-10 grid w-full grid-cols-1 gap-8 lg:grid-cols-2">
+            <article className="flex flex-col gap-5 border-t border-[var(--border)] pt-6">
               <div>
                 <h3 className="sa-display text-2xl text-[var(--foreground)]">
-                  Individual
+                  What you get
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-[var(--muted)]">
-                  Full prediction desk for a single analyst.
+                  Full prediction desk for your organization, with licensed
+                  tokens for each seat.
                 </p>
               </div>
               <ul className="flex flex-1 flex-col gap-2.5 text-sm text-[var(--muted-strong)]">
@@ -129,47 +126,20 @@ export default function Home() {
                 <li className="border-t border-[var(--border)] pt-2.5">
                   AI-generated tactical breakdowns
                 </li>
+                <li className="border-t border-[var(--border)] pt-2.5">
+                  Teammate seats under one organization invoice
+                </li>
               </ul>
-              <CheckoutButton
-                plan="individual"
-                label="Subscribe — Individual"
-                className="sa-btn sa-btn-primary w-full"
-              />
             </article>
 
-            <article className="sa-card flex flex-col gap-5">
-              <div>
-                <h3 className="sa-display text-2xl text-[var(--foreground)]">
-                  Enterprise
-                </h3>
-                <p className="mt-2 text-sm leading-relaxed text-[var(--muted)]">
-                  Everything in Individual, with seats for your desk.
-                </p>
-              </div>
-              <ul className="flex flex-1 flex-col gap-2.5 text-sm text-[var(--muted-strong)]">
-                <li className="border-t border-[var(--border)] pt-2.5">
-                  Everything in Individual
-                </li>
-                <li className="border-t border-[var(--border)] pt-2.5">
-                  Invite teammates under one subscription
-                </li>
-                <li className="border-t border-[var(--border)] pt-2.5">
-                  Priority support
-                </li>
-              </ul>
-              <CheckoutButton
-                plan="enterprise"
-                label="Subscribe — Enterprise"
-                className="sa-btn sa-btn-ghost w-full"
-              />
-            </article>
+            <InvoiceRequestForm />
           </div>
         </section>
 
         <DashboardAccessCard />
 
         <footer className="mt-auto border-t border-[var(--border)] pt-10 text-center text-xs text-[var(--muted)]">
-          <p>Billing is handled securely via Paddle Checkout.</p>
+          <p>Licensing is handled via organization invoice — not self-serve checkout.</p>
           <p className="mt-3">
             <Link
               href="/admin"

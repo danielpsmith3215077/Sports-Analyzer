@@ -36,9 +36,9 @@ def test_license_gate_contract():
     gate = _read("license_gate.py")
     assert "st.session_state" in gate           # token stored in session_state
     assert "st.text_input" in gate              # paste-key input
-    assert "st.link_button" in gate             # subscribe CTA
+    assert "st.link_button" in gate             # enterprise invoice CTA
     assert "/validate/" in gate                 # GET /validate/{token}
-    assert "subscribe" in gate.lower() or "paddle" in gate.lower() or "marketing" in gate.lower()
+    assert "invoice" in gate.lower() or "enterprise" in gate.lower()
     assert "enforce_license" in gate
 
 
@@ -90,8 +90,8 @@ def test_native_billing_hidden_in_wrapper():
             js = open(path, encoding="utf-8").read()
             assert "isNative" in js
             assert (
-                "subscribe-web" in js or "subscribe" in js
-                or "#subscribe" in js
+                "request-invoice" in js
+                or "#enterprise" in js
                 or "MARKETING_URL" in js
                 or "/checkout/" in js
             )

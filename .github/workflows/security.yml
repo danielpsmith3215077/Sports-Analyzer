@@ -51,7 +51,7 @@ jobs:
       - name: Run bandit on backend
         run: |
           # Comma-separated excludes (do not use shell globs — bandit -x takes one arg)
-          EXCLUDES='backend/test_backend.py,backend/test_paddle_integration.py,backend/test_invoice_flow.py'
+          EXCLUDES='backend/test_backend.py,backend/test_stripe_integration.py'
           bandit -r backend/ \
             -x "$EXCLUDES" \
             --severity-level high \

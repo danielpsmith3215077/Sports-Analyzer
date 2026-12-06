@@ -32,6 +32,7 @@ load_dotenv_key() {
 load_dotenv_key RENDER_API_KEY
 load_dotenv_key DATABASE_URL
 load_dotenv_key DEMO_ACCESS_TOKEN
+load_dotenv_key OWNER_ACCESS_TOKEN
 load_dotenv_key SAAS_API_URL
 load_dotenv_key ADMIN_API_KEY
 load_dotenv_key STRIPE_SECRET_KEY
@@ -75,16 +76,26 @@ python3 scripts/render_set_env.py sportsanalyzer-dashboard \
   DEMO_ACCESS_TOKEN SAAS_API_URL
 
 echo "[push] Polling /validate until DB path recovers..."
-OWNER="W4vabqXCOE9rwwp-e5oMg1SRaErX5XIK-uxzuyFp2c4"
-DEMO="2Nk3qmJOhEEskfmVrTtMy5g3LyaV3CditgDBQg2jODc"
+# License tokens come from the environment only. Do not hardcode them:
+# this repository is public, and a committed token is a live credential.
+if [[ -z "${OWNER_ACCESS_TOKEN:-}" ]]; then
+  echo "[skip] OWNER_ACCESS_TOKEN is unset. Not polling /validate."
+  echo "       Set OWNER_ACCESS_TOKEN in .env.local to enable this check."
+  exit 0
+fi
+
 for i in $(seq 1 36); do
-  code=$(curl -sS -o /tmp/sa_val.json -w "%{http_code}" "https://sportsanalyzer-api.onrender.com/validate/$OWNER" || echo 000)
+  code=$(curl -s -o /tmp/sa_val.json -w "%{http_code}" \
+    "https://sportsanalyzer-api.onrender.com/validate/${OWNER_ACCESS_TOKEN}" 2>/dev/null || echo 000)
   body=$(head -c 200 /tmp/sa_val.json 2>/dev/null || true)
   echo "[poll $i/36] HTTP $code"
   if [[ "$code" == "200" ]] && echo "$body" | grep -q '"valid"'; then
-    echo "[ok] owner: $body"
-    demo_body=$(curl -sS "https://sportsanalyzer-api.onrender.com/validate/$DEMO" || true)
-    echo "[ok] demo:  $demo_body"
+    echo "[ok] owner validate responded"
+    if [[ -n "${DEMO_ACCESS_TOKEN:-}" ]]; then
+      demo_code=$(curl -s -o /tmp/sa_demo.json -w "%{http_code}" \
+        "https://sportsanalyzer-api.onrender.com/validate/${DEMO_ACCESS_TOKEN}" 2>/dev/null || echo 000)
+      echo "[ok] demo HTTP ${demo_code}"
+    fi
     exit 0
   fi
   sleep 10
